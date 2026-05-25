@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>StegCrypt — AES + LSB Steganography</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-base:    #07070d;
+      --bg-card:    #0f0f18;
+      --bg-input:   #13131f;
+      --bg-tab:     #1a1a2e;
+      --bg-hover:   #1e1e30;
+      --accent:     #7c3aed;
+      --accent2:    #4f46e5;
+      --accent-dim: rgba(124,58,237,0.15);
+      --accent-glow:rgba(124,58,237,0.35);
+      --green:      #10b981;
+      --green-dim:  rgba(16,185,129,0.15);
+      --red:        #ef4444;
+      --red-dim:    rgba(239,68,68,0.12);
+      --border:     rgba(255,255,255,0.07);
+      --border-hi:  rgba(124,58,237,0.5);
+      --text:       #e2e8f0;
+      --text-muted: #64748b;
+      --text-dim:   #94a3b8;
+    }
+
+    * { margin:0; padding:0; box-sizing:border-box; }
+
+    body {
+      min-height: 100vh;
+      background: var(--bg-base);
+      font-family: 'Inter', sans-serif;
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 48px 20px 60px;
+      position: relative;
+      overflow-x: hidden;
+    }
+
+    /* ── Ambient glow blobs ── */
+    body::before {
+      content: '';
+      position: fixed;
+      width: 600px; height: 600px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(124,58,237,0.12) 0%, transparent 70%);
+      top: -200px; left: -200px;
+      pointer-events: none;
+    }
+    body::after {
+      content: '';
+      position: fixed;
+      width: 500px; height: 500px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(79,70,229,0.08) 0%, transparent 70%);
+      bottom: -150px; right: -150px;
+      pointer-events: none;
+    }
+
+    /* ── Header ── */
+    .header { text-align: center; margin-bottom: 36px; z-index: 1; position: relative; }
+
+    .logo-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+
+    .logo-icon {
+      width: 52px; height: 52px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 0 28px var(--accent-glow);
+    }
+
+    .logo-icon svg { width: 26px; height: 26px; }
+
+    .logo-text { text-align: left; }
+    .logo-text h1 {
+      font-size: 36px; font-weight: 800;
+      letter-spacing: -1.5px;
+      background: linear-gradient(135deg, #c4b5fd, #818cf8, #a78bfa);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .logo-text p {
+      font-size: 11px; font-weight: 500;
+      color: var(--text-muted);
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      margin-top: 2px;
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .header-badges {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      font-size: 11px; font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 20px;
+      font-family: 'JetBrains Mono', monospace;
+      border: 1px solid;
+    }
+    .badge-purple { background: var(--accent-dim); color: #c4b5fd; border-color: rgba(196,181,253,0.2); }
+    .badge-blue   { background: rgba(99,102,241,0.12); color: #a5b4fc; border-color: rgba(165,180,252,0.2); }
+    .badge-green  { background: var(--green-dim); color: #6ee7b7; border-color: rgba(110,231,183,0.2); }
+
+    /* ── Card ── */
+    .card {
+      width: 100%; max-width: 580px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px;
+      position: relative;
+      z-index: 1;
+      box-shadow:
+        0 0 0 1px rgba(255,255,255,0.03),
+        0 24px 60px rgba(0,0,0,0.5);
+    }
+
+    /* ── Tabs ── */
+    .tabs {
+      display: flex;
+      background: var(--bg-tab);
+      border-radius: 12px;
+      padding: 5px;
+      margin-bottom: 26px;
+      border: 1px solid var(--border);
+    }
+
+    .tab-btn {
+      flex: 1;
+      padding: 11px 16px;
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      font-size: 14px; font-weight: 600;
+      cursor: pointer;
+      border-radius: 8px;
+      transition: all 0.25s;
+      display: flex; align-items: center; justify-content: center;
+      gap: 8px;
+      font-family: inherit;
+    }
+    .tab-btn svg { width: 15px; height: 15px; }
+    .tab-btn:hover { color: var(--text-dim); background: var(--bg-hover); }
+    .tab-btn.active {
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      color: #fff;
+      box-shadow: 0 4px 16px var(--accent-glow);
+    }
+
+    /* ── Tab content ── */
+    .tab-content { display: none; animation: fadeUp 0.3s ease; }
+    .tab-content.active { display: block; }
+    @keyframes fadeUp {
+      from { opacity:0; transform:translateY(8px); }
+      to   { opacity:1; transform:translateY(0); }
+    }
+
+    /* ── Section title ── */
+    .section-title {
+      font-size: 11px; font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      margin-bottom: 18px;
+      display: flex; align-items: center; gap: 8px;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .section-title::after {
+      content: '';
+      flex: 1; height: 1px;
+      background: var(--border);
+    }
+
+    /* ── Form group ── */
+    .form-group { margin-bottom: 18px; }
+
+    .form-label {
+      display: block;
+      font-size: 12px; font-weight: 600;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      margin-bottom: 7px;
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* ── Text inputs & textarea ── */
+    input[type="text"],
+    input[type="password"],
+    textarea {
+      width: 100%;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      color: var(--text);
+      font-size: 14px;
+      font-family: inherit;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      outline: none;
+    }
+    input[type="text"]::placeholder,
+    input[type="password"]::placeholder,
+    textarea::placeholder { color: var(--text-muted); }
+    input[type="text"]:focus,
+    input[type="password"]:focus,
+    textarea:focus {
+      border-color: var(--border-hi);
+      box-shadow: 0 0 0 3px var(--accent-dim);
+    }
+    textarea { resize: vertical; min-height: 96px; }
+
+    /* ── Password wrapper ── */
+    .password-wrap { position: relative; }
+    .password-wrap input { padding-right: 46px; }
+    .eye-btn {
+      position: absolute;
+      right: 12px; top: 50%;
+      transform: translateY(-50%);
+      background: none; border: none; cursor: pointer;
+      color: var(--text-muted);
+      display: flex; align-items: center;
+      padding: 4px;
+      border-radius: 6px;
+      transition: color 0.2s;
+    }
+    .eye-btn:hover { color: var(--text-dim); }
+    .eye-btn svg { width: 17px; height: 17px; }
+
+    /* ── File upload ── */
+    .upload-zone {
+      position: relative;
+      border: 1.5px dashed rgba(124,58,237,0.3);
+      border-radius: 12px;
+      padding: 22px 20px;
+      background: rgba(124,58,237,0.04);
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.25s;
+    }
+    .upload-zone:hover {
+      border-color: rgba(124,58,237,0.6);
+      background: var(--accent-dim);
+    }
+    .upload-zone input[type="file"] {
+      position: absolute; inset: 0;
+      opacity: 0; cursor: pointer;
+      width: 100%; height: 100%;
+    }
+    .upload-icon {
+      width: 38px; height: 38px;
+      margin: 0 auto 10px;
+      background: var(--accent-dim);
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      border: 1px solid rgba(124,58,237,0.25);
+    }
+    .upload-icon svg { width: 18px; height: 18px; color: #a78bfa; }
+    .upload-main { font-size: 13px; font-weight: 600; color: var(--text-dim); }
+    .upload-hint { font-size: 11px; color: var(--text-muted); margin-top: 3px; font-family: 'JetBrains Mono', monospace; }
+    .upload-filename {
+      margin-top: 10px;
+      display: inline-flex; align-items: center; gap: 6px;
+      background: var(--accent-dim);
+      border: 1px solid rgba(124,58,237,0.25);
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 12px; color: #c4b5fd;
+      font-family: 'JetBrains Mono', monospace;
+      word-break: break-all;
+    }
+
+    /* ── Submit button ── */
+    .btn-submit {
+      width: 100%;
+      padding: 13px 20px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      border: none; border-radius: 11px;
+      color: #fff;
+      font-size: 15px; font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+      letter-spacing: 0.02em;
+      display: flex; align-items: center; justify-content: center; gap: 9px;
+      transition: all 0.25s;
+      box-shadow: 0 4px 20px var(--accent-glow);
+      position: relative;
+      overflow: hidden;
+    }
+    .btn-submit::before {
+      content: '';
+      position: absolute; inset: 0;
+      background: rgba(255,255,255,0);
+      transition: background 0.2s;
+    }
+    .btn-submit:hover::before { background: rgba(255,255,255,0.08); }
+    .btn-submit:hover { transform: translateY(-1px); box-shadow: 0 6px 28px var(--accent-glow); }
+    .btn-submit:active { transform: translateY(0); }
+    .btn-submit:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+    .btn-submit svg { width: 17px; height: 17px; }
+
+    /* ── Result boxes ── */
+    .result-box {
+      margin-top: 18px;
+      border-radius: 12px;
+      padding: 16px;
+      display: none;
+      animation: fadeUp 0.35s ease;
+      border: 1px solid;
+    }
+    .result-box.show { display: block; }
+    .result-box.success {
+      background: var(--green-dim);
+      border-color: rgba(16,185,129,0.25);
+    }
+    .result-box.error {
+      background: var(--red-dim);
+      border-color: rgba(239,68,68,0.2);
+    }
+    .result-head {
+      font-size: 13px; font-weight: 700;
+      display: flex; align-items: center; gap: 7px;
+      margin-bottom: 6px;
+    }
+    .result-head svg { width: 15px; height: 15px; }
+    .result-box.success .result-head { color: #6ee7b7; }
+    .result-box.error   .result-head { color: #fca5a5; }
+    .result-msg {
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .result-box.success .result-msg { color: #a7f3d0; }
+    .result-box.error   .result-msg { color: #fecaca; }
+
+    .download-btn {
+      display: inline-flex; align-items: center; gap: 7px;
+      margin-top: 12px;
+      padding: 9px 16px;
+      background: var(--green);
+      color: #fff;
+      text-decoration: none;
+      border-radius: 9px;
+      font-size: 13px; font-weight: 700;
+      transition: all 0.2s;
+    }
+    .download-btn:hover { background: #059669; transform: translateY(-1px); }
+    .download-btn svg { width: 14px; height: 14px; }
+
+    .plaintext-box {
+      margin-top: 12px;
+      background: rgba(0,0,0,0.3);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 9px;
+      padding: 13px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      color: #a7f3d0;
+      line-height: 1.6;
+      word-break: break-word;
+      white-space: pre-wrap;
+    }
+
+    /* ── Loader ── */
+    .spinner {
+      width: 16px; height: 16px;
+      border: 2px solid rgba(255,255,255,0.3);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Info note (JPG warning) ── */
+    .info-note {
+      display: flex; align-items: flex-start; gap: 9px;
+      background: rgba(245,158,11,0.08);
+      border: 1px solid rgba(245,158,11,0.2);
+      border-radius: 9px;
+      padding: 10px 13px;
+      margin-bottom: 18px;
+      font-size: 12px;
+      color: #fcd34d;
+      line-height: 1.5;
+    }
+    .info-note svg { width: 14px; height: 14px; flex-shrink: 0; margin-top: 1px; }
+
+    /* ── Footer ── */
+    .footer {
+      margin-top: 28px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--text-muted);
+      z-index: 1;
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* ── Responsive ── */
+    @media (max-width: 560px) {
+      .logo-text h1 { font-size: 28px; }
+      .card { padding: 20px 16px; }
+      .tab-btn { font-size: 13px; padding: 10px 10px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- HEADER -->
+  <header class="header">
+    <div class="logo-row">
+      <div class="logo-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round">
+          <path d="M12 2L3 7l9 5 9-5-9-5z"/>
+          <path d="M3 12l9 5 9-5"/>
+          <path d="M3 17l9 5 9-5"/>
+        </svg>
+      </div>
+      <div class="logo-text">
+        <h1>StegCrypt</h1>
+        <p>Steganography + Cryptography</p>
+      </div>
+    </div>
+    <div class="header-badges">
+      <span class="badge badge-purple">AES-256-CBC</span>
+      <span class="badge badge-blue">PBKDF2-SHA256</span>
+      <span class="badge badge-green">LSB Steganography</span>
+    </div>
+  </header>
+
+  <!-- CARD -->
+  <div class="card">
+
+    <!-- TABS -->
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="encode">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
+        Encode
+      </button>
+      <button class="tab-btn" data-tab="decode">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/><line x1="12" y1="15" x2="12" y2="18"/></svg>
+        Decode
+      </button>
+    </div>
+
+    <!-- ENCODE TAB -->
+    <div id="tab-encode" class="tab-content active">
+      <div class="section-title">Enkripsi & Sisipkan Pesan</div>
+
+      <div class="info-note">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        Input mendukung PNG &amp; JPG. Jika upload JPG, output stego-image akan otomatis dikonversi ke PNG agar LSB tidak rusak.
+      </div>
+
+      <form id="form-encode">
+        <div class="form-group">
+          <label class="form-label">Gambar Cover</label>
+          <div class="upload-zone" id="encode-zone">
+            <input type="file" id="encode-image" name="image" accept=".png,.jpg,.jpeg,image/png,image/jpeg">
+            <div class="upload-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            </div>
+            <div class="upload-main">Klik atau drag &amp; drop gambar</div>
+            <div class="upload-hint">PNG · JPG · JPEG &nbsp;|&nbsp; Max 16 MB</div>
+            <div class="upload-filename" id="encode-fname" style="display:none"></div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="encode-message">Pesan Rahasia</label>
+          <textarea id="encode-message" name="message" placeholder="Tulis pesan rahasia yang ingin disembunyikan..."></textarea>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="encode-key">Kunci Rahasia</label>
+          <div class="password-wrap">
+            <input type="password" id="encode-key" name="secret_key" placeholder="Masukkan password yang kuat">
+            <button type="button" class="eye-btn" data-target="encode-key" aria-label="Toggle visibility">
+              <svg class="eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg class="eye-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:none"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <button type="submit" class="btn-submit" id="encode-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
+          <span id="encode-btn-label">Enkripsi &amp; Sisipkan</span>
+        </button>
+      </form>
+
+      <div class="result-box" id="encode-result"></div>
+    </div>
+
+    <!-- DECODE TAB -->
+    <div id="tab-decode" class="tab-content">
+      <div class="section-title">Ekstrak &amp; Dekripsi Pesan</div>
+
+      <form id="form-decode">
+        <div class="form-group">
+          <label class="form-label">Stego-Image</label>
+          <div class="upload-zone" id="decode-zone">
+            <input type="file" id="decode-image" name="image" accept=".png,image/png">
+            <div class="upload-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            </div>
+            <div class="upload-main">Upload Stego-Image PNG</div>
+            <div class="upload-hint">Hanya PNG &nbsp;|&nbsp; Max 16 MB</div>
+            <div class="upload-filename" id="decode-fname" style="display:none"></div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="decode-key">Kunci Rahasia</label>
+          <div class="password-wrap">
+            <input type="password" id="decode-key" name="secret_key" placeholder="Masukkan kunci yang sama saat encoding">
+            <button type="button" class="eye-btn" data-target="decode-key" aria-label="Toggle visibility">
+              <svg class="eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg class="eye-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:none"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <button type="submit" class="btn-submit" id="decode-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/><line x1="12" y1="15" x2="12" y2="18"/></svg>
+          <span id="decode-btn-label">Ekstrak &amp; Dekripsi</span>
+        </button>
+      </form>
+
+      <div class="result-box" id="decode-result"></div>
+    </div>
+
+  </div><!-- /card -->
+
+  <footer class="footer">
+    StegCrypt &nbsp;·&nbsp; AES-256-CBC + LSB &nbsp;·&nbsp; Flask + Pillow
+  </footer>
+
+  <script>
+    // ── Tabs ──
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+        document.querySelectorAll('.result-box').forEach(r => r.classList.remove('show'));
+      });
+    });
+
+    // ── File name preview ──
+    function bindFileInput(inputId, labelId) {
+      document.getElementById(inputId).addEventListener('change', function () {
+        const el = document.getElementById(labelId);
+        if (this.files[0]) {
+          el.style.display = 'inline-flex';
+          el.textContent = '📎 ' + this.files[0].name;
+        } else {
+          el.style.display = 'none';
+        }
+      });
+    }
+    bindFileInput('encode-image', 'encode-fname');
+    bindFileInput('decode-image', 'decode-fname');
+
+    // ── Eye toggle ──
+    document.querySelectorAll('.eye-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const input = document.getElementById(btn.dataset.target);
+        const isHidden = input.type === 'password';
+        input.type = isHidden ? 'text' : 'password';
+        btn.querySelector('.eye-open').style.display  = isHidden ? 'none'  : '';
+        btn.querySelector('.eye-closed').style.display = isHidden ? ''     : 'none';
+      });
+    });
+
+    // ── Show result ──
+    function showResult(id, type, html) {
+      const box = document.getElementById(id);
+      box.className = 'result-box ' + type + ' show';
+      box.innerHTML = html;
+    }
+
+    // ── Loading state ──
+    function setLoading(btnId, labelId, loading, original) {
+      const btn = document.getElementById(btnId);
+      const lbl = document.getElementById(labelId);
+      btn.disabled = loading;
+      lbl.innerHTML = loading
+        ? '<span class="spinner"></span>&nbsp;Memproses...'
+        : original;
+    }
+
+    const CHECK_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" width="15" height="15"><polyline points="20 6 9 17 4 12"/></svg>`;
+    const CROSS_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" width="15" height="15"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+    const DL_SVG    = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" width="14" height="14"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
+
+    // ── Encode submit ──
+    document.getElementById('form-encode').addEventListener('submit', async e => {
+      e.preventDefault();
+      const orig = 'Enkripsi &amp; Sisipkan';
+      setLoading('encode-btn', 'encode-btn-label', true, orig);
+      document.getElementById('encode-result').classList.remove('show');
+      try {
+        const res  = await fetch('/encode', { method: 'POST', body: new FormData(e.target) });
+        const data = await res.json();
+        if (data.success) {
+          showResult('encode-result', 'success',
+            `<div class="result-head">${CHECK_SVG} Berhasil!</div>
+             <div class="result-msg">${data.message}</div>
+             <a href="${data.download_url}" class="download-btn" download>
+               ${DL_SVG} Download ${data.filename}
+             </a>`
+          );
+        } else {
+          showResult('encode-result', 'error',
+            `<div class="result-head">${CROSS_SVG} Gagal</div>
+             <div class="result-msg">${data.message}</div>`
+          );
+        }
+      } catch (err) {
+        showResult('encode-result', 'error',
+          `<div class="result-head">${CROSS_SVG} Error Jaringan</div>
+           <div class="result-msg">${err.message}</div>`
+        );
+      } finally {
+        setLoading('encode-btn', 'encode-btn-label', false, orig);
+      }
+    });
+
+    // ── Decode submit ──
+    document.getElementById('form-decode').addEventListener('submit', async e => {
+      e.preventDefault();
+      const orig = 'Ekstrak &amp; Dekripsi';
+      setLoading('decode-btn', 'decode-btn-label', true, orig);
+      document.getElementById('decode-result').classList.remove('show');
+      try {
+        const res  = await fetch('/decode', { method: 'POST', body: new FormData(e.target) });
+        const data = await res.json();
+        if (data.success) {
+          const safe = data.plaintext.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+          showResult('decode-result', 'success',
+            `<div class="result-head">${CHECK_SVG} Pesan Berhasil Didekripsi!</div>
+             <div class="result-msg">${data.message}</div>
+             <div class="plaintext-box">${safe}</div>`
+          );
+        } else {
+          showResult('decode-result', 'error',
+            `<div class="result-head">${CROSS_SVG} Gagal</div>
+             <div class="result-msg">${data.message}</div>`
+          );
+        }
+      } catch (err) {
+        showResult('decode-result', 'error',
+          `<div class="result-head">${CROSS_SVG} Error Jaringan</div>
+           <div class="result-msg">${err.message}</div>`
+        );
+      } finally {
+        setLoading('decode-btn', 'decode-btn-label', false, orig);
+      }
+    });
+  </script>
+</body>
+</html>
